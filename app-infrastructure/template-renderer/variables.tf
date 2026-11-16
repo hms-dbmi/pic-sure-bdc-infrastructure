@@ -113,6 +113,44 @@ variable "render_mcp" {
   default     = false
 }
 
+variable "ai_service_token" {
+  description = "Service token pic-sure-ai-service presents to the gateway on /mcp calls, consumed by gateway.env and ai-service.env"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "ai_service_token_previous" {
+  description = "Previous AI service token the gateway still accepts during rotation, consumed by gateway.env"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "ai_service_enabled" {
+  description = "Whether pic-sure-ai-service registers its chat endpoint (AI_ENABLED)"
+  type        = bool
+  default     = true
+}
+
+variable "ai_service_bedrock_region" {
+  description = "AWS region of the Bedrock endpoint pic-sure-ai-service calls"
+  type        = string
+  default     = "us-east-1"
+}
+
+variable "ai_service_bedrock_model_id" {
+  description = "Bedrock model id pic-sure-ai-service uses; the instance role's Bedrock policy must allow it"
+  type        = string
+  default     = "openai.gpt-oss-120b-1:0"
+}
+
+variable "render_ai_service" {
+  description = "Whether to render and upload the pic-sure-ai-service env file"
+  type        = bool
+  default     = false
+}
+
 variable "picsure_internal_token" {
   description = "Shared secret sent as X-PIC-SURE-INTERNAL-TOKEN on /internal calls. Consumed by auth-hpds.env, picsure-dictionary.env, query.env and visualization.env, and must be byte-identical in all four. picsure-dictionary.env is one object for every stack, so every stack's auth-hpds.env, query.env and visualization.env have to carry the same value."
   type        = string
