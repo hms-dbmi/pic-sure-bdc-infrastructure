@@ -287,7 +287,7 @@ refused() { [[ $RC -ne 0 ]] && unchanged_all && out_has "$1"; }
 stage_partitioned() {
   local variant=$1 key=$2 dir dest f part tag=${PART_TAG:-p1} declared src
   local -a names=() dests=()
-  read -ra names <<<"${PART_NAMES-phs000000.c1 phs999999.c2 phs123456.c1}"
+  read -ra names <<<"${PART_NAMES-phs000000.c1 phs999999.c2 phs123456.c1 global}"
   declared=${PART_DECLARED:-${#names[@]}}
   dir="$(stage_dir "$variant" "$key")/"
   mkdir -p "$dir"
@@ -541,7 +541,7 @@ check "partitioned auth: layout reported" out_has "(partitioned layout)"
 check "partitioned auth: store of $P1" file_is "$(part_path $P1 allObservationsStore.javabin)" "auth:p1:phenotypic/$P1/allObservationsStore.javabin"
 check "partitioned auth: columnMeta of $P2" file_is "$(part_path $P2 columnMeta.javabin)" "auth:p1:phenotypic/$P2/columnMeta.javabin"
 check "partitioned auth: store of $P3" file_is "$(part_path $P3 allObservationsStore.javabin)" "auth:p1:phenotypic/$P3/allObservationsStore.javabin"
-check "partitioned auth: 3 partition directories" [ "$(part_count)" = 3 ]
+check "partitioned auth: 4 partition directories" [ "$(part_count)" = 4 ]
 check "partitioned auth: encryption_key replaced" file_is "${ROOT_DIR}/opt/local/hpds/encryption_key" "auth:p1:encryption_key"
 check "partitioned auth: metadata.json deployed" file_is "${ROOT_DIR}/opt/local/hpds/metadata.json" "auth:p1:metadata.json"
 check "partitioned auth: no top-level javabin left" no_toplevel_javabin
@@ -557,11 +557,11 @@ check "partitioned auth: data dir not set twice" [ "$(grep -c '^HPDS_DATA_DIRECT
 
 echo "# partitioned -> partitioned drops a stale partition"
 stage_partitioned auth ds-two
-PART_NAMES="$P1 $P2" PART_TAG=p2 stage_partitioned auth ds-two
+PART_NAMES="$P1 $P2 global" PART_TAG=p2 stage_partitioned auth ds-two
 run_deploy auth ds-two
 check "repartition: exits 0" rc_is_zero
 check "repartition: stale partition gone" absent "${ROOT_DIR}/opt/local/hpds/phenotypic/${P3}"
-check "repartition: 2 partitions" [ "$(part_count)" = 2 ]
+check "repartition: 3 partitions" [ "$(part_count)" = 3 ]
 check "repartition: new content" file_is "$(part_path $P1 columnMeta.javabin)" "auth:p2:phenotypic/$P1/columnMeta.javabin"
 check "repartition: no leftovers" no_leftovers
 check "repartition: kept manifest follows" same_file "$(kept_of auth)" "$(stage_dir auth ds-two)/manifest.tsv"
@@ -583,7 +583,7 @@ echo "# flat -> partitioned: top-level javabins removed again"
 run_deploy auth "$KEY"
 check "back to partitioned: exits 0" rc_is_zero
 check "back to partitioned: no top-level javabin" no_toplevel_javabin
-check "back to partitioned: partitions present" [ "$(part_count)" = 3 ]
+check "back to partitioned: partitions present" [ "$(part_count)" = 4 ]
 
 echo "# partitioned open deploy"
 new_env p-open
@@ -725,7 +725,7 @@ stage_partitioned auth ds-part
 stage_legacy_tar javabins_rekeyed.tar ds-leg
 skip_genomic
 run_deploy auth ds-part
-check "legacy-after-part: partitioned first" [ "$(part_count)" = 3 ]
+check "legacy-after-part: partitioned first" [ "$(part_count)" = 4 ]
 run_deploy auth ds-leg
 check "legacy-after-part: exits 0" rc_is_zero
 check "legacy-after-part: phenotypic/ removed" absent "${ROOT_DIR}/opt/local/hpds/phenotypic"
@@ -874,14 +874,14 @@ check "partitioned, small set fits in 1 KiB free" rc_is_zero
 echo "# bad partition names and manifest shapes (partitioned)"
 for bad in '.hidden' '_under' '-lead' "$(printf 'a%.0s' {1..129})"; do
   new_env "badname-${#bad}-${bad:0:3}"
-  PART_NAMES="$P1 $bad" PART_DECLARED=2 stage_partitioned auth "$KEY"
+  PART_NAMES="$P1 $bad global" PART_DECLARED=3 stage_partitioned auth "$KEY"
   skip_genomic
   snap
   run_deploy auth
   check "bad partition name '${bad:0:12}' (${#bad} chars): refused" refused "bad partition name"
 done
 new_env okname
-PART_NAMES="A1 phs000000.c1 a.b_c-d" PART_DECLARED=3 stage_partitioned auth "$KEY"
+PART_NAMES="A1 phs000000.c1 a.b_c-d global" PART_DECLARED=4 stage_partitioned auth "$KEY"
 skip_genomic
 run_deploy auth
 check "allowed name characters deploy" rc_is_zero
@@ -916,7 +916,7 @@ PART_SKIP_ROW=metadata.json stage_partitioned auth "$KEY"
 shape_case "no metadata.json" "exactly one metadata.json"
 new_env shape-count
 PART_DECLARED=2 stage_partitioned auth "$KEY"
-shape_case "partition count differs from the header" "declares 2 partitions but lists 3"
+shape_case "partition count differs from the header" "declares 2 partitions but lists 4"
 new_env shape-nocount
 PART_DECLARED=none stage_partitioned auth "$KEY"
 shape_case "no '# partitions=' header" "exactly one '# partitions=' header"
@@ -1058,23 +1058,53 @@ skip_genomic
 run_deploy auth
 check "auth manifest without the headers is not affected" rc_is_zero
 
-echo "# auth host refuses the global partition; the open host serves it"
-for gname in global Global GLOBAL; do
-  new_env "g-auth-${gname}"
-  put_env auth "$ENV_TEMPLATE"
-  echo "old-kept" >"$(kept_of auth)"
-  PART_NAMES="$P1 $gname $P2" stage_partitioned auth "$KEY"
-  skip_genomic
+echo "# the global partition: global or _global, served by auth and open"
+for gname in global _global; do
+  for variant in auth open; do
+    new_env "g-${variant}-${gname}"
+    put_env "$variant" "$ENV_TEMPLATE"
+    PART_NAMES="$P1 $gname $P2" stage_partitioned "$variant" "$KEY"
+    [[ $variant == open ]] || skip_genomic
+    run_deploy "$variant"
+    check "${variant}, partition '${gname}': exits 0" rc_is_zero
+    check "${variant}, partition '${gname}': store deployed" file_is "$(part_path "$gname" allObservationsStore.javabin)" "${variant}:p1:phenotypic/${gname}/allObservationsStore.javabin"
+    check "${variant}, partition '${gname}': columnMeta deployed" file_is "$(part_path "$gname" columnMeta.javabin)" "${variant}:p1:phenotypic/${gname}/columnMeta.javabin"
+    check "${variant}, partition '${gname}': 3 partition directories" [ "$(part_count)" = 3 ]
+    check "${variant}, partition '${gname}': container started" in_log 'systemctl start'
+  done
+done
+for gname in Global GLOBAL _GLOBAL _Global __global _phs000000.c1; do
+  for variant in auth open; do
+    new_env "g-bad-${variant}-${gname}"
+    put_env "$variant" "$ENV_TEMPLATE"
+    PART_NAMES="$P1 global $gname" stage_partitioned "$variant" "$KEY"
+    [[ $variant == open ]] || skip_genomic
+    snap
+    run_deploy "$variant"
+    check "${variant}, partition '${gname}': refused" refused "bad partition name"
+    check "${variant}, partition '${gname}': container not started" not_in_log 'systemctl start'
+  done
+done
+for variant in auth open; do
+  new_env "g-both-${variant}"
+  put_env "$variant" "$ENV_TEMPLATE"
+  PART_NAMES="$P1 global _global" stage_partitioned "$variant" "$KEY"
+  [[ $variant == open ]] || skip_genomic
   snap
-  run_deploy auth
-  check "auth, partition '${gname}': refused" refused "lists the global partition"
-  check "auth, partition '${gname}': no dataset file downloaded" not_in_log 'allObservationsStore'
-  check "auth, partition '${gname}': container not started" not_in_log 'systemctl start'
-  check "auth, partition '${gname}': old kept manifest still there" file_is "$(kept_of auth)" "old-kept"
+  run_deploy "$variant"
+  check "${variant}, global and _global both listed: refused" refused "two global partitions"
+  new_env "g-none-${variant}"
+  put_env "$variant" "$ENV_TEMPLATE"
+  PART_NAMES="$P1 $P2" stage_partitioned "$variant" "$KEY"
+  [[ $variant == open ]] || skip_genomic
+  snap
+  run_deploy "$variant"
+  check "${variant}, no global partition: refused" refused "no global partition: the global layout requires one"
+  check "${variant}, no global partition: container not started" not_in_log 'systemctl start'
 done
 new_env g-auth-others
 put_env auth "$ENV_TEMPLATE"
-PART_NAMES="$P1 globalx global-2 $P2" stage_partitioned auth "$KEY"
+PART_NAMES="$P1 global globalx global-2 $P2" stage_partitioned auth "$KEY"
 skip_genomic
 run_deploy auth
 check "auth, partitions merely starting with global: accepted" rc_is_zero
@@ -1085,104 +1115,40 @@ skip_genomic
 snap
 run_deploy auth
 check "auth, flat manifest listing phenotypic/global/: refused" refused "a flat manifest.tsv must not list phenotypic/"
-for gname in global Global; do
-  new_env "g-open-${gname}"
-  put_env open "$ENV_TEMPLATE"
-  PART_NAMES="$P1 $gname $P2" stage_partitioned open "$KEY"
-  run_deploy open
-  check "open, partition '${gname}': exits 0" rc_is_zero
-  check "open, partition '${gname}': store deployed" file_is "$(part_path "$gname" allObservationsStore.javabin)" "open:p1:phenotypic/${gname}/allObservationsStore.javabin"
-  check "open, partition '${gname}': 3 partition directories" [ "$(part_count)" = 3 ]
-  check "open, partition '${gname}': container started" in_log 'systemctl start'
-done
 
-echo "# global guard: leading-tab rows, grep failure, kept manifest"
+echo "# leading-tab global rows are split like any other row"
 # A row with a leading tab is split by the shared block like any other (leading tabs are
-# dropped), so the guard sees the same dest that would be deployed.
+# dropped), so the dest that is checked is the one that is deployed.
 lead_tab() { awk -v p="$1" 'BEGIN{FS=OFS="\t"} index($1, p) == 1 {printf "\t"} {print}' "$2" >"$2.new" && mv "$2.new" "$2"; }
-new_env g-auth-tab
-put_env auth "$ENV_TEMPLATE"
-echo "old-kept" >"$(kept_of auth)"
-PART_NAMES="$P1 global $P2" stage_partitioned auth "$KEY"
-lead_tab phenotypic/global/ "$(stage_dir auth "$KEY")/manifest.tsv"
-skip_genomic
-snap
-run_deploy auth
-check "auth, leading-tab global rows: refused" refused "lists the global partition"
-check "auth, leading-tab global rows: no dataset file downloaded" not_in_log 'allObservationsStore'
-check "auth, leading-tab global rows: container not started" not_in_log 'systemctl start'
-new_env g-auth-tab-multi
-put_env auth "$ENV_TEMPLATE"
-PART_NAMES="$P1 global $P2" stage_partitioned auth "$KEY"
-sed 's/\t/\t\t/' "$(stage_dir auth "$KEY")/manifest.tsv" >"${CASE}/m" && cp "${CASE}/m" "$(stage_dir auth "$KEY")/manifest.tsv"
-skip_genomic
-run_deploy auth
-check "auth, tab-run manifest: refused (by the guard or the shared block)" rc_is_nonzero
-check "auth, tab-run manifest: container not started" not_in_log 'systemctl start'
-new_env g-open-tab
-put_env open "$ENV_TEMPLATE"
-PART_NAMES="$P1 global $P2" stage_partitioned open "$KEY"
-lead_tab phenotypic/global/ "$(stage_dir open "$KEY")/manifest.tsv"
-run_deploy open
-check "open, leading-tab global rows: exits 0" rc_is_zero
-check "open, leading-tab global rows: store deployed" file_is "$(part_path global allObservationsStore.javabin)" "open:p1:phenotypic/global/allObservationsStore.javabin"
-
-# grep failing (status 2) while checking the dest list must refuse, never pass.
-new_env g-auth-grepfail
-put_env auth "$ENV_TEMPLATE"
-echo "old-kept" >"$(kept_of auth)"
-stage_partitioned auth "$KEY"
-skip_genomic
-snap
-REAL_GREP=$(command -v grep)
-cat >"${FAKEBIN}/grep" <<EOT
-#!/usr/bin/env bash
-for a in "\$@"; do
-  if [[ "\$a" == *'phenotypic/global'* ]]; then echo "grep: fake failure" >&2; exit 2; fi
+for variant in auth open; do
+  new_env "g-${variant}-tab"
+  put_env "$variant" "$ENV_TEMPLATE"
+  PART_NAMES="$P1 global $P2" stage_partitioned "$variant" "$KEY"
+  lead_tab phenotypic/global/ "$(stage_dir "$variant" "$KEY")/manifest.tsv"
+  [[ $variant == open ]] || skip_genomic
+  run_deploy "$variant"
+  check "${variant}, leading-tab global rows: exits 0" rc_is_zero
+  check "${variant}, leading-tab global rows: store deployed" file_is "$(part_path global allObservationsStore.javabin)" "${variant}:p1:phenotypic/global/allObservationsStore.javabin"
 done
-exec "$REAL_GREP" "\$@"
-EOT
-chmod +x "${FAKEBIN}/grep"
-run_deploy auth
-rm -f "${FAKEBIN}/grep"
-check "auth, grep error in the guard: refused" refused "could not check manifest.tsv for the global partition"
-check "auth, grep error in the guard: container not started" not_in_log 'systemctl start'
 
-# The kept manifest of an unchanged dataset key is checked too.
-for kept_row in 'phenotypic/global/allObservationsStore.javabin' 'phenotypic/GLOBAL/columnMeta.javabin' '\tphenotypic/global/columnMeta.javabin'; do
-  new_env "g-auth-kept"
+# The kept manifest of an unchanged dataset key is accepted with a global partition.
+for gname in global _global; do
+  new_env "g-auth-kept-${gname}"
   stage_variant auth "$KEY"
   {
     printf '# bdc-hpds-deploy/1\n# variant=auth\n# layout=partitioned\n# partitions=2\n'
     printf 'dest\tbytes\tsha256\tetag\tsrc\n'
-    printf '%b\t1\t-\t"etag"\tx\n' "$kept_row"
+    printf 'phenotypic/%s/columnMeta.javabin\t1\t-\t"etag"\tx\n' "$gname"
     printf 'phenotypic/p1/columnMeta.javabin\t1\t-\t"etag"\tx\n'
   } >"$(kept_of auth)"
-  mkdir -p "${ROOT_DIR}/opt/local/hpds/phenotypic/global"
+  mkdir -p "${ROOT_DIR}/opt/local/hpds/phenotypic/${gname}"
   cat >"${ROOT_DIR}/opt/picsure/deploy-script-last-execution-values.txt" <<EOT
 export dataset_s3_object_key="${KEY}"
 export genomic_dataset_s3_object_key="${GKEY}"
 EOT
-  snap
   run_deploy auth
-  check "auth, kept manifest '${kept_row}', key unchanged: refused" refused "lists the global partition"
-  check "auth, kept manifest '${kept_row}': container not started" not_in_log 'systemctl start'
+  check "auth, kept manifest with '${gname}', key unchanged: kept" rc_zero_and_out_has "Skipping javabins download"
 done
-new_env g-auth-kept-ok
-stage_variant auth "$KEY"
-{
-  printf '# bdc-hpds-deploy/1\n# variant=auth\n# layout=partitioned\n# partitions=2\n'
-  printf 'dest\tbytes\tsha256\tetag\tsrc\n'
-  printf 'phenotypic/globalx/columnMeta.javabin\t1\t-\t"etag"\tx\n'
-  printf 'phenotypic/p1/columnMeta.javabin\t1\t-\t"etag"\tx\n'
-} >"$(kept_of auth)"
-mkdir -p "${ROOT_DIR}/opt/local/hpds/phenotypic/p1"
-cat >"${ROOT_DIR}/opt/picsure/deploy-script-last-execution-values.txt" <<EOT
-export dataset_s3_object_key="${KEY}"
-export genomic_dataset_s3_object_key="${GKEY}"
-EOT
-run_deploy auth
-check "auth, kept manifest without global, key unchanged: kept" rc_zero_and_out_has "Skipping javabins download"
 
 echo
 echo "passed: ${pass}, failed: ${failed}"
