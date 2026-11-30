@@ -104,7 +104,15 @@ valid_dest() {
   return 0
 }
 
+# A study partition name, or the global partition: exactly "global" or "_global" (any
+# other case variant of those is refused).
 valid_partition_name() {
+  local lower
+  lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  if [[ "$lower" == "global" || "$lower" == "_global" ]]; then
+    [[ "$1" == "$lower" ]]
+    return
+  fi
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]
 }
 
@@ -219,7 +227,7 @@ apply_env_settings() {
 
 # Shape of a partitioned manifest.tsv: <dests> is the newline-separated dest list.
 check_partitioned_shape() {
-  local dests=$1 declared=$2 dest part kind n_key=0 n_meta=0 stores="" metas="" distinct
+  local dests=$1 declared=$2 dest part kind n_key=0 n_meta=0 stores="" metas="" distinct globals
   local re='^phenotypic/([^/]+)/(allObservationsStore|columnMeta)\.javabin$'
   while IFS= read -r dest; do
     [[ -n "$dest" ]] || continue
@@ -246,6 +254,9 @@ check_partitioned_shape() {
   metas=$(printf '%s' "$metas" | sort)
   [[ "$stores" == "$metas" ]] || die "every partition needs both allObservationsStore.javabin and columnMeta.javabin"
   [[ -n "$stores" ]] || die "a partitioned manifest.tsv lists no partitions"
+  globals=$(grep -cxE '_?global' <<<"$stores") || true
+  [[ "$globals" -ne 0 ]] || die "a partitioned manifest.tsv lists no global partition: the global layout requires one"
+  [[ "$globals" -eq 1 ]] || die "a partitioned manifest.tsv lists two global partitions (global and _global)"
   distinct=$(printf '%s\n' "$stores" | wc -l | tr -d '[:space:]')
   [[ "$declared" =~ ^[0-9]+$ ]] || die "a partitioned manifest.tsv needs a numeric '# partitions=' header"
   [[ "$distinct" == "$declared" ]] || die "manifest.tsv declares ${declared} partitions but lists ${distinct}"
@@ -395,9 +406,6 @@ deploy_per_file_dataset() {
     ! grep -Eq '^phenotypic(/|$)' <<<"$seen_dests" || die "a flat manifest.tsv must not list phenotypic/"
   fi
 
-  # Per-host check of the validated dest list (one dest per line), defined by the script.
-  variant_check_dests "$seen_dests"
-
   # The new set is written next to the live one (two sets are on disk until the swap
   # is done), so the free space must hold the whole new set.
   need=$((total + total / 10))
@@ -481,9 +489,6 @@ STAGE_PREFIX=destigmatized_javabins_rekeyed/
 LEGACY_TAR=destigmatized_javabins_rekeyed.tar
 CONTAINER_NAME=open-hpds
 HPDS_REQUIRE_AUTH_FILTER=false
-
-# The open host serves every partition, including global.
-variant_check_dests() { :; }
 
 echo "Downloading Files"
 s3_copy "s3://${stack_s3_bucket}/${target_stack}/containers/pic-sure-hpds.tar.gz" "${DEPLOY_ROOT}/opt/picsure/pic-sure-hpds.tar.gz"

@@ -136,7 +136,15 @@ valid_dest() {
   return 0
 }
 
+# A study partition name, or the global partition: exactly "global" or "_global" (any
+# other case variant of those is refused).
 valid_partition_name() {
+  local lower
+  lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  if [[ "$lower" == "global" || "$lower" == "_global" ]]; then
+    [[ "$1" == "$lower" ]]
+    return
+  fi
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]
 }
 
@@ -251,7 +259,7 @@ apply_env_settings() {
 
 # Shape of a partitioned manifest.tsv: <dests> is the newline-separated dest list.
 check_partitioned_shape() {
-  local dests=$1 declared=$2 dest part kind n_key=0 n_meta=0 stores="" metas="" distinct
+  local dests=$1 declared=$2 dest part kind n_key=0 n_meta=0 stores="" metas="" distinct globals
   local re='^phenotypic/([^/]+)/(allObservationsStore|columnMeta)\.javabin$'
   while IFS= read -r dest; do
     [[ -n "$dest" ]] || continue
@@ -278,6 +286,9 @@ check_partitioned_shape() {
   metas=$(printf '%s' "$metas" | sort)
   [[ "$stores" == "$metas" ]] || die "every partition needs both allObservationsStore.javabin and columnMeta.javabin"
   [[ -n "$stores" ]] || die "a partitioned manifest.tsv lists no partitions"
+  globals=$(grep -cxE '_?global' <<<"$stores") || true
+  [[ "$globals" -ne 0 ]] || die "a partitioned manifest.tsv lists no global partition: the global layout requires one"
+  [[ "$globals" -eq 1 ]] || die "a partitioned manifest.tsv lists two global partitions (global and _global)"
   distinct=$(printf '%s\n' "$stores" | wc -l | tr -d '[:space:]')
   [[ "$declared" =~ ^[0-9]+$ ]] || die "a partitioned manifest.tsv needs a numeric '# partitions=' header"
   [[ "$distinct" == "$declared" ]] || die "manifest.tsv declares ${declared} partitions but lists ${distinct}"
@@ -427,9 +438,6 @@ deploy_per_file_dataset() {
     ! grep -Eq '^phenotypic(/|$)' <<<"$seen_dests" || die "a flat manifest.tsv must not list phenotypic/"
   fi
 
-  # Per-host check of the validated dest list (one dest per line), defined by the script.
-  variant_check_dests "$seen_dests"
-
   # The new set is written next to the live one (two sets are on disk until the swap
   # is done), so the free space must hold the whole new set.
   need=$((total + total / 10))
@@ -514,31 +522,6 @@ LEGACY_TAR=javabins_rekeyed.tar
 CONTAINER_NAME="auth-hpds"
 HPDS_REQUIRE_AUTH_FILTER=true
 
-# Auth host: the manifest must not list the global partition (phenotypic/global/, any
-# case). Authorization grants only fence-mapping keys and HPDS serves a partition
-# directory by exact name, all or nothing, so a "global" partition here would expose
-# every patient's global rows to whoever is granted "global". The open host serves it.
-# Called by deploy_per_file_dataset on the dest list it validated (the very manifest it
-# deploys), before any dataset file is downloaded or anything on the host is replaced.
-# A grep error (status above 1) refuses too, so the check never fails open.
-variant_check_dests() {
-  local hit rc=0
-  hit=$(grep -iE '^phenotypic/global(/|$)' <<<"$1") || rc=$?
-  [[ $rc -eq 1 ]] && return 0
-  [[ $rc -eq 0 ]] || die "could not check manifest.tsv for the global partition (grep status ${rc}); refusing to deploy"
-  die "manifest.tsv for the auth host lists the global partition (${hit%%$'\n'*}); the auth host must never serve it, refusing to deploy"
-}
-
-# Dests of a manifest.tsv already on disk, one per line, split like the shared block does.
-kept_manifest_dests() {
-  local line dest rest
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    [[ "$line" != '#'* && "$line" != $'dest\tbytes\tsha256\tetag\tsrc' ]] || continue
-    IFS=$'\t' read -r dest rest <<<"$line"
-    [[ -z "$dest" ]] || printf '%s\n' "$dest"
-  done <"$1"
-}
-
 s3_copy "s3://${stack_s3_bucket}/${target_stack}/containers/pic-sure-hpds.tar.gz" "${DEPLOY_ROOT}/opt/picsure/pic-sure-hpds.tar.gz"
 s3_copy "s3://${stack_s3_bucket}/configs/hpds/${target_stack}/auth-hpds.env" "${DEPLOY_ROOT}/opt/picsure/auth-hpds.env"
 
@@ -570,9 +553,6 @@ else
   # The layout of what is on disk is the one of the kept manifest (none = flat).
   kept_manifest="${DEPLOY_ROOT}/opt/picsure/manifest-${HPDS_VARIANT}.tsv"
   if [[ -f "$kept_manifest" ]]; then
-    # A global partition deployed before the guard existed is refused, not kept served.
-    kept_dests=$(kept_manifest_dests "$kept_manifest") || die "could not read the kept ${kept_manifest} to check it for the global partition"
-    variant_check_dests "$kept_dests"
     HPDS_LAYOUT=$(read_manifest_layout "$kept_manifest")
   fi
   if [[ "$HPDS_LAYOUT" == "partitioned" && ! -d "${HPDS_DIR}/phenotypic" ]]; then
