@@ -29,7 +29,6 @@ ALTER TABLE `named_dataset`
     ALGORITHM=INPLACE, LOCK=NONE;
 
 ALTER TABLE `named_dataset`
-    DROP INDEX `unique_queryId_user`,
     ADD INDEX `idx_named_dataset_queryId` (`queryId`),
     ALGORITHM=INPLACE, LOCK=NONE;
 
