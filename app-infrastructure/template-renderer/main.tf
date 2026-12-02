@@ -8,6 +8,7 @@ resource "aws_s3_object" "hpds_auth_env" {
     target_stack           = var.target_stack
     env_private_dns_name   = var.env_private_dns_name
     picsure_internal_token = var.picsure_internal_token
+    sample_min_size        = var.sample_min_size
   })
 
   content_type           = "text/plain"
