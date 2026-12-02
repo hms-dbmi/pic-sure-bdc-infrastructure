@@ -86,7 +86,7 @@ resource "aws_s3_object" "gateway_env" {
     picsure_application_token         = var.picsure_application_token
     query_service_internal_token      = var.query_service_internal_token
     rate_limit_enabled                = var.rate_limit_enabled
-    rate_limit_trusted_proxies        = var.rate_limit_trusted_proxies
+    rate_limit_trusted_proxies        = local.rate_limit_trusted_proxies
   })
 
   content_type           = "text/plain"
@@ -110,8 +110,8 @@ resource "aws_s3_object" "gateway_env" {
       error_message = "logging_api_key is empty; check the render job's TF_VAR_logging_api_key export."
     }
     precondition {
-      condition     = !var.rate_limit_enabled || length([for c in split(",", var.rate_limit_trusted_proxies) : c if trimspace(c) != ""]) > 0
-      error_message = "rate_limit_enabled is true but rate_limit_trusted_proxies has no non-blank entry; the gateway refuses to start that way. Set it to the hops in front of the gateway (see gateway.env.tftpl)."
+      condition     = length(data.aws_subnets.httpd[0].ids) > 0 && length(data.aws_subnets.alb[0].ids) > 0
+      error_message = "No private1 subnet in the stack VPC or no public subnet in the ALB's VPC was found, so RATE_LIMIT_TRUSTED_PROXIES would leave out httpd or the ALB. Check the VPC and subnet Name tags against trusted-proxies.tf."
     }
   }
 }

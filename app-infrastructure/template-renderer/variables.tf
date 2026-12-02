@@ -146,13 +146,13 @@ variable "dictionary_datasource_username" {
 }
 
 variable "rate_limit_enabled" {
-  description = "Turns on the gateway's open-access rate limiter (RATE_LIMIT_ENABLED). Needs rate_limit_trusted_proxies set first. The Jenkins Render PIC-SURE Configuration job does not pass this yet; setting it needs a job change."
+  description = "Turns on the gateway's open-access rate limiter (RATE_LIMIT_ENABLED). The Jenkins Render PIC-SURE Configuration job does not pass this yet; setting it needs a job change."
   type        = bool
   default     = false
 }
 
-variable "rate_limit_trusted_proxies" {
-  description = "Comma-separated CIDRs of the hops in front of the gateway (RATE_LIMIT_TRUSTED_PROXIES); see gateway.env.tftpl. The Jenkins Render PIC-SURE Configuration job does not pass this yet; setting it needs a job change."
+variable "env_project" {
+  description = "The Jenkins global env_project, which the stack VPCs carry as their ApplicationName tag. A gateway render needs it to find the subnets of httpd and the ALB for RATE_LIMIT_TRUSTED_PROXIES. The Jenkins Render PIC-SURE Configuration job does not pass this yet; gateway renders need that job changed to pass it."
   type        = string
   default     = ""
 }
