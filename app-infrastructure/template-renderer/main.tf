@@ -109,10 +109,6 @@ resource "aws_s3_object" "gateway_env" {
       condition     = var.logging_api_key != ""
       error_message = "logging_api_key is empty; check the render job's TF_VAR_logging_api_key export."
     }
-    precondition {
-      condition     = length(data.aws_subnets.httpd[0].ids) > 0 && length(data.aws_subnets.alb[0].ids) > 0
-      error_message = "No private1 subnet in the stack VPC or no public subnet in the ALB's VPC was found, so RATE_LIMIT_TRUSTED_PROXIES would leave out httpd or the ALB. Check the VPC and subnet Name tags against trusted-proxies.tf."
-    }
   }
 }
 

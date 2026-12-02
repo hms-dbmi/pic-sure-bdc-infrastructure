@@ -152,7 +152,7 @@ variable "rate_limit_enabled" {
 }
 
 variable "env_project" {
-  description = "The Jenkins global env_project, which the stack VPCs carry as their ApplicationName tag. A gateway render needs it to find the subnets of httpd and the ALB for RATE_LIMIT_TRUSTED_PROXIES. The Jenkins Render PIC-SURE Configuration job does not pass this yet; gateway renders need that job changed to pass it."
+  description = "The Jenkins global env_project, which the stack VPCs carry as their ApplicationName tag. A gateway render needs it to find the subnets of httpd and the ALB for RATE_LIMIT_TRUSTED_PROXIES. The Jenkins Render PIC-SURE Configuration job must export it as TF_VAR_env_project; a -var would break renders of revisions that do not declare it."
   type        = string
   default     = ""
 }
