@@ -82,6 +82,17 @@ variable "aggregate_obfuscation_salt" {
   sensitive   = true
 }
 
+variable "sample_min_size" {
+  description = "Least number of participants in a sample dataset export, rendered as SAMPLE_MIN_SIZE in auth-hpds.env. A cohort of this size or smaller is exported whole. Must be a whole number of at least 1."
+  type        = number
+  default     = 100
+
+  validation {
+    condition     = var.sample_min_size >= 1 && floor(var.sample_min_size) == var.sample_min_size
+    error_message = "sample_min_size must be a whole number of at least 1; auth HPDS refuses to start with any other SAMPLE_MIN_SIZE."
+  }
+}
+
 variable "logging_api_key" {
   description = "API key for the pic-sure-logging service"
   type        = string

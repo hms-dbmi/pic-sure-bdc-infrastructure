@@ -7,6 +7,7 @@ resource "aws_s3_object" "hpds_auth_env" {
     environment_name     = var.environment_name
     target_stack         = var.target_stack
     env_private_dns_name = var.env_private_dns_name
+    sample_min_size      = var.sample_min_size
   })
 
   content_type           = "text/plain"
