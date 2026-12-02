@@ -184,6 +184,7 @@ resource "aws_s3_object" "mcp_env" {
   key    = "configs/mcp/${var.target_stack}/mcp.env"
   content = templatefile("${path.module}/templates/mcp.env.tftpl", {
     env_public_dns_name            = var.env_public_dns_name
+    mcp_enabled                    = var.mcp_enabled
     mcp_service_token              = var.mcp_service_token
     logging_api_key                = var.logging_api_key
     mcp_adapter_python_min_version = var.mcp_adapter_python_min_version

@@ -101,6 +101,12 @@ variable "mcp_adapter_python_min_version" {
   default     = ""
 }
 
+variable "mcp_enabled" {
+  description = "Whether pic-sure-mcp serves /mcp (MCP_ENABLED). Off unless an environment turns it on."
+  type        = bool
+  default     = false
+}
+
 variable "mcp_adapter_r_tag" {
   description = "R adapter release tag the R code pic-sure-mcp generates installs; blank lets pic-sure-mcp use its built-in default"
   type        = string
@@ -128,9 +134,9 @@ variable "ai_service_token_previous" {
 }
 
 variable "ai_service_enabled" {
-  description = "Whether pic-sure-ai-service registers its chat endpoint (AI_ENABLED)"
+  description = "Whether pic-sure-ai-service registers its chat endpoint (AI_ENABLED). Off unless an environment turns it on."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "ai_service_bedrock_region" {
