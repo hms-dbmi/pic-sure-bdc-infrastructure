@@ -99,9 +99,9 @@ s3_copy_shared_or_stack \
   "   agree on the key." \
   "2. Re-upload psama.env through 'Upload PSAMA Configuration', which adds the key, then redeploy" \
   "   pic-sure-logging, gateway, operations, visualization, dictionary-api and psama." \
-  "3. Put the same key in configs/pic-sure-frontend/${target_stack}/bdc.env via 'Upload" \
-  "   PIC-SURE-Frontend Configuration' and redeploy the frontend, or its audit events are" \
-  "   answered with 401 and dropped."
+  "3. Put the same key in configs/pic-sure-frontend/bdc.env via 'Upload PIC-SURE-Frontend" \
+  "   Configuration' and redeploy the frontend, or its audit events are answered with 401 and" \
+  "   dropped."
 
 s3_copy "s3://${stack_s3_bucket}/${target_stack}/containers/pic-sure-logging.tar.gz" "/opt/picsure/pic-sure-logging.tar.gz"
 

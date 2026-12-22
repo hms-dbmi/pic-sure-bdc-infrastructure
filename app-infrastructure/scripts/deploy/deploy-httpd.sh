@@ -49,36 +49,36 @@ s3_copy() {
   exit 1
 }
 
-# Migration fallback. These config objects moved from a stack-independent key to a per-stack one.
-# Prefer the per-stack object, accept the pre-migration one while the copy is outstanding, and
-# stop with instructions when neither exists. Writes always target the per-stack key, so the
-# fallback retires itself once the object has been copied.
+# Migration fallback. bdc.env moved from a per-stack key back to one stackless key, because one
+# set of frontend configuration serves every stack. Prefer the shared object, accept this stack's
+# per-stack object until the shared one has been uploaded, and stop with instructions when
+# neither exists.
 s3_object_exists() {
   sudo /usr/bin/aws --region us-east-1 s3api head-object \
     --bucket "$stack_s3_bucket" --key "$1" >/dev/null 2>&1
 }
 
-s3_copy_stack_or_legacy() {
-  local stack_key=$1
-  local legacy_key=$2
+s3_copy_shared_or_stack() {
+  local shared_key=$1
+  local stack_key=$2
   local destination=$3
   shift 3
 
+  if s3_object_exists "$shared_key"; then
+    s3_copy "s3://${stack_s3_bucket}/${shared_key}" "$destination"
+    return 0
+  fi
+
   if s3_object_exists "$stack_key"; then
+    echo "WARNING: s3://${stack_s3_bucket}/${shared_key} is missing; using s3://${stack_s3_bucket}/${stack_key} instead." >&2
+    echo "WARNING: upload bdc.env through 'Upload PIC-SURE-Frontend Configuration' to write the shared object every stack reads." >&2
     s3_copy "s3://${stack_s3_bucket}/${stack_key}" "$destination"
     return 0
   fi
 
-  if s3_object_exists "$legacy_key"; then
-    echo "WARNING: s3://${stack_s3_bucket}/${stack_key} is missing; using s3://${stack_s3_bucket}/${legacy_key} instead." >&2
-    echo "WARNING: that object has no stack segment, so every stack reads it. Copy it to the per-stack key to finish the migration." >&2
-    s3_copy "s3://${stack_s3_bucket}/${legacy_key}" "$destination"
-    return 0
-  fi
-
   echo "ERROR: no configuration file found for stack ${target_stack}." >&2
-  echo "ERROR:   looked for s3://${stack_s3_bucket}/${stack_key}" >&2
-  echo "ERROR:   and        s3://${stack_s3_bucket}/${legacy_key}" >&2
+  echo "ERROR:   looked for s3://${stack_s3_bucket}/${shared_key}" >&2
+  echo "ERROR:   and        s3://${stack_s3_bucket}/${stack_key}" >&2
   echo "ERROR:" >&2
   echo "ERROR: A container started without it would come up misconfigured, so this deploy stops here." >&2
   echo "ERROR: To fix it:" >&2
@@ -95,17 +95,17 @@ s3_copy_stack_or_legacy() {
 
 s3_copy "s3://${stack_s3_bucket}/${target_stack}/containers/pic-sure-frontend.tar.gz" "/opt/picsure/pic-sure-frontend.tar.gz"
 s3_copy "s3://${stack_s3_bucket}/${target_stack}/configs/httpd/httpd-vhosts.conf" "/usr/local/docker-config/httpd-vhosts.conf"
-s3_copy_stack_or_legacy \
-  "configs/pic-sure-frontend/${target_stack}/bdc.env" \
+s3_copy_shared_or_stack \
   "configs/pic-sure-frontend/bdc.env" \
+  "configs/pic-sure-frontend/${target_stack}/bdc.env" \
   "/opt/picsure/bdc.env" \
-  "1. Get a starting file: run 'Download PIC-SURE-Frontend Configuration' against a stack that" \
-  "   has one, or copy PIC-SURE-Frontend/.env.example from the frontend repository." \
-  "2. Set LOGGING_API_KEY to the value in this stack's rendered" \
-  "   configs/pic-sure-logging/${target_stack}/logging.env. A mismatch is not fatal to the" \
-  "   frontend, but pic-sure-logging answers its audit events with 401 and they are dropped." \
-  "3. Upload it with 'Upload PIC-SURE-Frontend Configuration', TARGET_STACK=${target_stack}." \
-  "   bdc.env is per stack; configuration.json on that job is shared and does not need changing."
+  "1. Get a starting file: run 'Download PIC-SURE-Frontend Configuration', or copy" \
+  "   PIC-SURE-Frontend/.env.example from the frontend repository." \
+  "2. Set LOGGING_API_KEY to the value in the rendered configs/pic-sure-logging/logging.env," \
+  "   which every stack shares. A mismatch is not fatal to the frontend, but pic-sure-logging" \
+  "   answers its audit events with 401 and they are dropped." \
+  "3. Upload it with 'Upload PIC-SURE-Frontend Configuration'. Every stack reads the same" \
+  "   bdc.env and configuration.json."
 s3_copy "s3://${stack_s3_bucket}/certs/httpd/" "/usr/local/docker-config/cert/" --recursive
 
 CONTAINER_NAME=httpd
