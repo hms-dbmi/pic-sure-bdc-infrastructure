@@ -221,6 +221,9 @@ resource "aws_s3_object" "ai_service_env" {
     ai_service_enabled = var.ai_service_enabled
     bedrock_region     = var.ai_service_bedrock_region
     bedrock_model_id   = var.ai_service_bedrock_model_id
+    workbench_enabled  = var.ai_workbench_enabled
+    sandbox_image      = var.ai_workbench_sandbox_image
+    logging_api_key    = var.logging_api_key
   })
 
   content_type           = "text/plain"
@@ -230,6 +233,14 @@ resource "aws_s3_object" "ai_service_env" {
     precondition {
       condition     = var.ai_service_token != ""
       error_message = "ai_service_token is empty; check the render job's TF_VAR_ai_service_token export."
+    }
+    precondition {
+      condition     = var.logging_api_key != ""
+      error_message = "logging_api_key is empty; check the render job's TF_VAR_logging_api_key export."
+    }
+    precondition {
+      condition     = !var.ai_workbench_enabled || (var.ai_service_enabled && var.ai_workbench_sandbox_image != "")
+      error_message = "ai_workbench_enabled also needs ai_service_enabled and ai_workbench_sandbox_image."
     }
   }
 }

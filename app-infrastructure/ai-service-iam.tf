@@ -1,7 +1,7 @@
-variable "ai_service_bedrock_model_id" {
-  description = "Bedrock foundation model pic-sure-ai-service may invoke; keep in step with BEDROCK_MODEL_ID in the rendered ai-service.env"
-  type        = string
-  default     = "openai.gpt-oss-120b-1:0"
+data "aws_caller_identity" "current" {}
+
+locals {
+  ai_service_sonnet_profile_arn = "arn:aws:bedrock:us-east-1:${data.aws_caller_identity.current.account_id}:inference-profile/us.anthropic.claude-sonnet-5-6"
 }
 
 resource "aws_iam_instance_profile" "ai-service-deployment-profile" {
@@ -40,7 +40,10 @@ resource "aws_iam_role_policy" "ai-service-deployment-s3-policy" {
         "s3:GetObject"
       ],
       "Effect": "Allow",
-      "Resource": "arn:aws:s3:::${var.stack_s3_bucket}/${var.target_stack}/containers/pic-sure-ai-service.tar.gz"
+      "Resource": [
+        "arn:aws:s3:::${var.stack_s3_bucket}/${var.target_stack}/containers/pic-sure-ai-service.tar.gz",
+        "arn:aws:s3:::${var.stack_s3_bucket}/${var.target_stack}/containers/pic-sure-sandbox.tar.gz"
+      ]
     },{
       "Action": [
         "s3:GetObject"
@@ -92,25 +95,35 @@ resource "aws_iam_role_policy" "ai-service-deployment-s3-policy" {
 EOF
 }
 
-# pic-sure-ai-service calls Bedrock with this role (default AWS SDK credential chain).
+# pic-sure-ai-service calls Bedrock with this role (default AWS SDK credential chain). The role allows every model that
+# ai_service_bedrock_model_id in template-renderer accepts, so changing models needs only a new env file and a redeploy.
 resource "aws_iam_role_policy" "ai-service-deployment-bedrock-policy" {
-  name   = "ai-service-deployment-bedrock-policy-${var.target_stack}-${local.uniq_name}"
-  role   = aws_iam_role.ai-service-deployment-role.id
-  policy = <<EOF
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Action": [
-        "bedrock:InvokeModel",
-        "bedrock:InvokeModelWithResponseStream"
-      ],
-      "Effect": "Allow",
-      "Resource": "arn:aws:bedrock:*::foundation-model/${var.ai_service_bedrock_model_id}"
-    }
-  ]
-}
-EOF
+  name = "ai-service-deployment-bedrock-policy-${var.target_stack}-${local.uniq_name}"
+  role = aws_iam_role.ai-service-deployment-role.id
+  # Sonnet is an inference profile, which needs a grant on itself and on the model in every region it routes to.
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "InvokeKimiAndSonnetProfile"
+        Effect = "Allow"
+        Action = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+        Resource = [
+          "arn:aws:bedrock:us-east-1::foundation-model/moonshotai.kimi-k2.5",
+          local.ai_service_sonnet_profile_arn,
+        ]
+      },
+      {
+        Sid      = "InvokeSonnetThroughProfile"
+        Effect   = "Allow"
+        Action   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+        Resource = [for region in ["us-east-1", "us-east-2", "us-west-2"] : "arn:aws:bedrock:${region}::foundation-model/anthropic.claude-sonnet-5-6"]
+        Condition = {
+          StringEquals = { "bedrock:InferenceProfileArn" = local.ai_service_sonnet_profile_arn }
+        }
+      },
+    ]
+  })
 }
 
 resource "aws_iam_role_policy_attachment" "attach-cloudwatch-server-policy-to-ai-service-role" {

@@ -38,6 +38,59 @@ s3_copy() {
   exit 1
 }
 
+# --- The user that runs pic-sure-ai-service and the workbench's sandboxes, with rootless Podman ---
+AI_USER=picsure-ai
+
+# Cohort rows reach the sandboxes' storage and memory, so nothing may be written to swap or a core dump.
+swapoff -a
+sed -i '/[[:space:]]swap[[:space:]]/d' /etc/fstab
+echo 'kernel.core_pattern=|/bin/false' > /etc/sysctl.d/99-picsure-ai.conf
+sysctl -p /etc/sysctl.d/99-picsure-ai.conf
+
+# The encrypted data volume (ai-service-instance.tf) becomes the user's home, where rootless Podman keeps its images and volumes. It is the
+# one disk with no partitions, file system or mount.
+data_disks=$(lsblk --noheadings --paths --nodeps --output NAME,TYPE | awk '$2 == "disk" { print $1 }' | while read -r disk; do
+  [ "$(lsblk --noheadings --output NAME "$disk" | wc -l)" -eq 1 ] && ! blkid -p "$disk" >/dev/null 2>&1 && echo "$disk"
+  true
+done)
+if [ "$(echo "$data_disks" | grep -c .)" -ne 1 ]; then
+  echo "ERROR: expected exactly one empty data disk, found: $${data_disks:-none}" >&2
+  lsblk >&2
+  exit 1
+fi
+mkfs.xfs -L picsure-ai "$data_disks"
+mkdir -p "/home/$AI_USER"
+echo "LABEL=picsure-ai /home/$AI_USER xfs defaults,nodev,nosuid 0 0" >> /etc/fstab
+udevadm settle
+mount "/home/$AI_USER"
+
+useradd --home-dir "/home/$AI_USER" --no-create-home --shell /sbin/nologin "$AI_USER"
+chown "$AI_USER:$AI_USER" "/home/$AI_USER"
+chmod 700 "/home/$AI_USER"
+if ! grep -q "^$AI_USER:" /etc/subuid || ! grep -q "^$AI_USER:" /etc/subgid; then
+  echo "ERROR: $AI_USER has no subuid or subgid range, which rootless Podman needs." >&2
+  exit 1
+fi
+
+# Sandbox output goes to the AI service only. deploy-ai-service.sh sets journald for the AI service's own container.
+install -d -o "$AI_USER" -g "$AI_USER" -m 700 "/home/$AI_USER/.config" "/home/$AI_USER/.config/containers"
+printf '[containers]\nlog_driver = "none"\n' > "/home/$AI_USER/.config/containers/containers.conf"
+chown "$AI_USER:$AI_USER" "/home/$AI_USER/.config/containers/containers.conf"
+restorecon -R "/home/$AI_USER"
+
+# A user session gets only the memory and pids controllers by default, and a sandbox started with --cpus is then refused. This has to be in
+# place before lingering starts the user's systemd.
+mkdir -p /etc/systemd/system/user@.service.d
+printf '[Service]\nDelegate=cpu cpuset io memory pids\n' > /etc/systemd/system/user@.service.d/delegate.conf
+systemctl daemon-reload
+loginctl enable-linger "$AI_USER"
+ai_uid=$(id -u "$AI_USER")
+for i in {1..30}; do
+  [ -S "/run/user/$ai_uid/systemd/private" ] && break
+  sleep 1
+done
+(cd / && runuser -u "$AI_USER" -- env HOME="/home/$AI_USER" XDG_RUNTIME_DIR="/run/user/$ai_uid" systemctl --user enable --now podman.socket)
+
 sudo mkdir -p /opt/picsure
 s3_copy "s3://${stack_s3_bucket}/${target_stack}/scripts/deploy-ai-service.sh" "/opt/picsure/deploy-ai-service.sh"
 sudo chmod +x /opt/picsure/deploy-ai-service.sh
