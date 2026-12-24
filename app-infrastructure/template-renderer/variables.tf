@@ -143,12 +143,42 @@ variable "ai_service_bedrock_region" {
   description = "AWS region of the Bedrock endpoint pic-sure-ai-service calls"
   type        = string
   default     = "us-east-1"
+
+  validation {
+    condition     = var.ai_service_bedrock_region == "us-east-1"
+    error_message = "ai_service_bedrock_region must be us-east-1; the instance role in ai-service-iam.tf allows no other region."
+  }
 }
 
 variable "ai_service_bedrock_model_id" {
-  description = "Bedrock model id pic-sure-ai-service uses; the instance role's Bedrock policy must allow it"
+  description = "Bedrock model id pic-sure-ai-service uses. Kimi stays in us-east-1; Bedrock may also run Sonnet in us-east-2 or us-west-2. A new model must be added to the role in ai-service-iam.tf too"
   type        = string
-  default     = "openai.gpt-oss-120b-1:0"
+  default     = "moonshotai.kimi-k2.5"
+
+  validation {
+    condition = contains([
+      "moonshotai.kimi-k2.5",
+      "us.anthropic.claude-sonnet-5-6",
+    ], var.ai_service_bedrock_model_id)
+    error_message = "ai_service_bedrock_model_id must be moonshotai.kimi-k2.5 or us.anthropic.claude-sonnet-5-6. Bedrock has no in-region Claude in us-east-1, so the Claude ids need the us. prefix."
+  }
+}
+
+variable "ai_workbench_enabled" {
+  description = "Whether pic-sure-ai-service registers the analysis workbench (AI_WORKBENCH_ENABLED). Needs ai_service_enabled and ai_workbench_sandbox_image."
+  type        = bool
+  default     = false
+}
+
+variable "ai_workbench_sandbox_image" {
+  description = "Image id (sha256:...) of the sandbox image loaded on the AI service host. Required when the workbench is on."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.ai_workbench_sandbox_image == "" || can(regex("^sha256:[0-9a-f]{64}$", var.ai_workbench_sandbox_image))
+    error_message = "ai_workbench_sandbox_image must be a full image id: sha256: and 64 hex digits."
+  }
 }
 
 variable "render_ai_service" {

@@ -87,6 +87,15 @@ resource "aws_instance" "ai-service-ec2" {
     volume_size           = 50
   }
 
+  # The home of the user that runs the containers: images, and the sandboxes' cohort files. ai_service-user_data.sh formats and mounts it.
+  ebs_block_device {
+    device_name           = "/dev/sdf"
+    delete_on_termination = true
+    encrypted             = true
+    volume_type           = "gp3"
+    volume_size           = 100
+  }
+
   tags = {
     Owner       = "Avillach_Lab"
     Environment = var.environment_name
