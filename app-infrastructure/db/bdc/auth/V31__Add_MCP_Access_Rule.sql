@@ -2,7 +2,7 @@
 -- granted deliberately and not to every user: only Admin and PIC-SURE Top Admin hold it. Grant it to any other role that
 -- should reach MCP. The open-access role never holds it, and pic-sure-mcp refuses open-access callers regardless.
 -- pic-sure-ai-service's own /mcp calls do not need it; the gateway authorizes them against the assistant's rule
--- (AR_AI_SERVICE_CALLER, ASSISTED_SEARCH, V31) when it verifies the AI service token.
+-- (AR_AI_SERVICE_CALLER, ASSISTED_SEARCH, V32) when it verifies the AI service token.
 --
 -- Rollout requirement: PSAMA caches merged access rules per user and application in `mergedRulesCache` and
 -- `preProcessedAccessRules`, so on an existing install the new privilege attachment is not visible to
