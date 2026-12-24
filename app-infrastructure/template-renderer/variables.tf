@@ -113,11 +113,29 @@ variable "render_mcp" {
   default     = false
 }
 
+variable "picsure_internal_token" {
+  description = "Shared secret sent as X-PIC-SURE-INTERNAL-TOKEN on /internal calls. Consumed by auth-hpds.env, picsure-dictionary.env, query.env and visualization.env, and must be byte-identical in all four. picsure-dictionary.env is one object for every stack, so every stack's auth-hpds.env, query.env and visualization.env have to carry the same value."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "aggregate_obfuscation_salt" {
   description = "Aggregate obfuscation salt consumed by query.env"
   type        = string
   default     = ""
   sensitive   = true
+}
+
+variable "sample_min_size" {
+  description = "Least number of participants in a sample dataset export, rendered as SAMPLE_MIN_SIZE in auth-hpds.env. A cohort of this size or smaller is exported whole. Must be a whole number of at least 1."
+  type        = number
+  default     = 100
+
+  validation {
+    condition     = var.sample_min_size >= 1 && floor(var.sample_min_size) == var.sample_min_size
+    error_message = "sample_min_size must be a whole number of at least 1; auth HPDS refuses to start with any other SAMPLE_MIN_SIZE."
+  }
 }
 
 variable "logging_api_key" {
@@ -176,3 +194,14 @@ variable "dictionary_datasource_username" {
   default     = ""
 }
 
+variable "rate_limit_enabled" {
+  description = "Turns on the gateway's open-access rate limiter (RATE_LIMIT_ENABLED). The Jenkins Render PIC-SURE Configuration job does not pass this yet; setting it needs a job change."
+  type        = bool
+  default     = false
+}
+
+variable "env_project" {
+  description = "The Jenkins global env_project, which the stack VPCs carry as their ApplicationName tag. A gateway render needs it to find the subnets of httpd and the ALB for RATE_LIMIT_TRUSTED_PROXIES. The Jenkins Render PIC-SURE Configuration job must export it as TF_VAR_env_project; a -var would break renders of revisions that do not declare it."
+  type        = string
+  default     = ""
+}

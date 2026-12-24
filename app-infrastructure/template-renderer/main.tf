@@ -4,13 +4,22 @@ resource "aws_s3_object" "hpds_auth_env" {
   bucket = var.stack_s3_bucket
   key    = "configs/hpds/${var.target_stack}/auth-hpds.env"
   content = templatefile("${path.module}/templates/hpds-auth.env.tftpl", {
-    environment_name     = var.environment_name
-    target_stack         = var.target_stack
-    env_private_dns_name = var.env_private_dns_name
+    environment_name       = var.environment_name
+    target_stack           = var.target_stack
+    env_private_dns_name   = var.env_private_dns_name
+    picsure_internal_token = var.picsure_internal_token
+    sample_min_size        = var.sample_min_size
   })
 
   content_type           = "text/plain"
   server_side_encryption = "AES256"
+
+  lifecycle {
+    precondition {
+      condition     = var.picsure_internal_token != ""
+      error_message = "picsure_internal_token is empty; auth-hpds.env would publish a blank PICSURE_INTERNAL_TOKEN and every PFB export would fail. Check the render job's TF_VAR_picsure_internal_token export."
+    }
+  }
 }
 
 resource "aws_s3_object" "hpds_open_env" {
@@ -32,13 +41,18 @@ resource "aws_s3_object" "visualization_env" {
   # No stack/DNS interpolation: visualization now reaches pic-sure-hpds-query-service by podman DNS on the
   # shared network, so the template carries no per-stack HPDS host.
   content = templatefile("${path.module}/templates/visualization.env.tftpl", {
-    logging_api_key = var.logging_api_key
+    logging_api_key        = var.logging_api_key
+    picsure_internal_token = var.picsure_internal_token
   })
 
   content_type           = "text/plain"
   server_side_encryption = "AES256"
 
   lifecycle {
+    precondition {
+      condition     = var.picsure_internal_token != ""
+      error_message = "picsure_internal_token is empty; visualization.env would publish a blank PICSURE_INTERNAL_TOKEN and visualization could not call the query service's /internal endpoints. Check the render job's TF_VAR_picsure_internal_token export."
+    }
     precondition {
       condition     = var.logging_api_key != ""
       error_message = "logging_api_key is empty; check the render job's TF_VAR_logging_api_key export."
@@ -63,6 +77,8 @@ resource "aws_s3_object" "gateway_env" {
     query_service_internal_token      = var.query_service_internal_token
     mcp_service_token                 = var.mcp_service_token
     mcp_service_token_previous        = var.mcp_service_token_previous
+    rate_limit_enabled                = var.rate_limit_enabled
+    rate_limit_trusted_proxies        = local.rate_limit_trusted_proxies
   })
 
   content_type           = "text/plain"
@@ -133,6 +149,7 @@ resource "aws_s3_object" "query_env" {
     aggregate_obfuscation_salt   = var.aggregate_obfuscation_salt
     picsure_application_token    = var.picsure_application_token
     query_service_internal_token = var.query_service_internal_token
+    picsure_internal_token       = var.picsure_internal_token
     include_open_hpds            = var.include_open_hpds
   })
 
@@ -140,6 +157,10 @@ resource "aws_s3_object" "query_env" {
   server_side_encryption = "AES256"
 
   lifecycle {
+    precondition {
+      condition     = var.picsure_internal_token != ""
+      error_message = "picsure_internal_token is empty; query.env would publish a blank PICSURE_INTERNAL_TOKEN and the query service would reject every /internal call. Check the render job's TF_VAR_picsure_internal_token export."
+    }
     precondition {
       condition     = var.picsure_application_token != ""
       error_message = "picsure_application_token is empty; check the render job's TF_VAR_picsure_application_token export."
@@ -193,7 +214,7 @@ resource "aws_s3_object" "mcp_env" {
 resource "aws_s3_object" "logging_env" {
   count  = var.render_logging ? 1 : 0
   bucket = var.stack_s3_bucket
-  key    = "configs/pic-sure-logging/${var.target_stack}/logging.env"
+  key    = "configs/pic-sure-logging/logging.env"
   content = templatefile("${path.module}/templates/logging.env.tftpl", {
     logging_api_key  = var.logging_api_key
     environment_name = var.environment_name
@@ -217,6 +238,8 @@ resource "aws_s3_object" "dictionary_env" {
   content = templatefile("${path.module}/templates/picsure-dictionary.env.tftpl", {
     dictionary_datasource_url      = var.dictionary_datasource_url
     dictionary_datasource_username = var.dictionary_datasource_username
+    logging_api_key                = var.logging_api_key
+    picsure_internal_token         = var.picsure_internal_token
   })
 
   content_type           = "text/plain"
@@ -224,12 +247,20 @@ resource "aws_s3_object" "dictionary_env" {
 
   lifecycle {
     precondition {
+      condition     = var.picsure_internal_token != ""
+      error_message = "picsure_internal_token is empty; picsure-dictionary.env would publish a blank PICSURE_INTERNAL_TOKEN and the dictionary would reject every /internal call. Check the render job's TF_VAR_picsure_internal_token export."
+    }
+    precondition {
       condition     = var.dictionary_datasource_url != ""
       error_message = "dictionary_datasource_url is empty; check the render job's TF_VAR_dictionary_datasource_url export."
     }
     precondition {
       condition     = var.dictionary_datasource_username != ""
       error_message = "dictionary_datasource_username is empty; check the render job's TF_VAR_dictionary_datasource_username export."
+    }
+    precondition {
+      condition     = var.logging_api_key != ""
+      error_message = "logging_api_key is empty; check the render job's TF_VAR_logging_api_key export."
     }
   }
 }
